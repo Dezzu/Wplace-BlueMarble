@@ -9,7 +9,7 @@
 // @license         MPL-2.0
 // @supportURL      https://discord.gg/tpeBPy46hf
 // @homepageURL     https://bluemarble.lol/
-// @icon            https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/78477321232b29c09e3794c360068d7d23a0172c/dist/assets/Favicon.png
+// @icon            https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/2cd51bf91944ae2acb253ea5bbd76f79b7a2edd3/dist/assets/Favicon.png
 // @updateURL       https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
 // @downloadURL     https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
 // @match           https://wplace.live/*
@@ -21,7 +21,7 @@
 // @grant           GM_xmlhttpRequest
 // @grant           GM.download
 // @connect         telemetry.thebluecorner.net
-// @resource        CSS-BM-File https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/78477321232b29c09e3794c360068d7d23a0172c/dist/BlueMarble-For-GreasyFork.user.css
+// @resource        CSS-BM-File https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/2cd51bf91944ae2acb253ea5bbd76f79b7a2edd3/dist/BlueMarble-For-GreasyFork.user.css
 // @antifeature     tracking Anonymous opt-in telemetry data
 // @noframes
 // ==/UserScript==
@@ -2818,6 +2818,121 @@ Getting Y ${pixelY}-${pixelY + drawSizeY}`);
   };
   var WindowWizard = _WindowWizard;
 
+  // src/WindowWrongPixels.js
+  var _WindowWrongPixels_instances, copyAll_fn, clearAll_fn;
+  var WindowWrongPixels = class extends Overlay {
+    /** Constructor for the wrong pixels window
+     * @param {*} executor - The executing class (WindowMain)
+     * @since 0.93.0
+     * @see {@link Overlay#constructor}
+     */
+    constructor(executor) {
+      super(executor.name, executor.version);
+      __privateAdd(this, _WindowWrongPixels_instances);
+      this.window = null;
+      this.windowID = "bm-window-wrong-pixels";
+      this.windowParent = document.body;
+      this.templateManager = executor.apiManager?.templateManager;
+    }
+    /** Spawns the wrong pixels window, or closes it if already open.
+     * @since 0.93.0
+     */
+    buildWindow() {
+      if (document.querySelector(`#${this.windowID}`)) {
+        document.querySelector(`#${this.windowID}`).remove();
+        return;
+      }
+      this.window = this.addDiv({ "id": this.windowID, "class": "bm-window" }).addDragbar().addButton({
+        "class": "bm-button-circle",
+        "textContent": "\u25BC",
+        "aria-label": 'Minimize window "Wrong Pixels"',
+        "data-button-status": "expanded"
+      }, (instance, button) => {
+        button.onclick = () => instance.handleMinimization(button);
+        button.ontouchend = () => {
+          button.click();
+        };
+      }).buildElement().addDiv().buildElement().buildElement().addDiv({ "class": "bm-window-content" }).addDiv({ "class": "bm-container" }).addHeader(2, { "textContent": "Wrong Pixels" }).buildElement().buildElement().addHr().buildElement().addDiv({ "class": "bm-container" }).addSpan({ "id": "bm-wrong-pixels-count", "textContent": "\u2014" }).buildElement().buildElement().addDiv({ "class": "bm-container bm-scrollable", "id": "bm-wrong-pixels-list" }, (instance, div) => {
+        div.style.maxHeight = "200px";
+        div.style.fontSize = "small";
+      }).buildElement().addDiv({ "class": "bm-container bm-flex-between" }).addButton({ "textContent": "Copy All" }, (instance, button) => {
+        button.onclick = () => __privateMethod(this, _WindowWrongPixels_instances, copyAll_fn).call(this, button);
+      }).buildElement().addButton({ "textContent": "Clear" }, (instance, button) => {
+        button.onclick = () => __privateMethod(this, _WindowWrongPixels_instances, clearAll_fn).call(this);
+      }).buildElement().buildElement().buildElement().buildElement().buildOverlay(this.windowParent);
+      this.handleDrag(`#${this.windowID}.bm-window`, `#${this.windowID} .bm-dragbar`);
+      this.refresh();
+    }
+    /** Rebuilds the coordinate list from the current wrongPixelsByTile map.
+     * Safe to call even when the window is closed.
+     * @since 0.93.0
+     */
+    refresh() {
+      const list = document.querySelector("#bm-wrong-pixels-list");
+      const countEl = document.querySelector("#bm-wrong-pixels-count");
+      if (!list || !countEl) return;
+      const wrongPixelsByTile = this.templateManager?.wrongPixelsByTile;
+      if (!wrongPixelsByTile || wrongPixelsByTile.size === 0) {
+        countEl.textContent = "No wrong pixels detected yet.";
+        list.textContent = "";
+        return;
+      }
+      let total = 0;
+      let tileCount = 0;
+      const fragment = document.createDocumentFragment();
+      for (const [, pixels] of wrongPixelsByTile) {
+        if (!pixels || pixels.length === 0) continue;
+        tileCount++;
+        total += pixels.length;
+        for (const { x, y } of pixels) {
+          const row = document.createElement("div");
+          row.textContent = `${x}, ${y}`;
+          fragment.appendChild(row);
+        }
+      }
+      list.textContent = "";
+      if (total === 0) {
+        countEl.textContent = "No wrong pixels detected yet.";
+        return;
+      }
+      list.appendChild(fragment);
+      countEl.textContent = `${total} wrong pixel${total !== 1 ? "s" : ""} across ${tileCount} tile${tileCount !== 1 ? "s" : ""}`;
+    }
+  };
+  _WindowWrongPixels_instances = new WeakSet();
+  /** Copies all wrong pixel coordinates to the clipboard as "x, y" lines.
+   * @param {HTMLButtonElement} button - The button that triggered this action
+   * @since 0.93.0
+   */
+  copyAll_fn = function(button) {
+    const wrongPixelsByTile = this.templateManager?.wrongPixelsByTile;
+    if (!wrongPixelsByTile) return;
+    const lines = [];
+    for (const pixels of wrongPixelsByTile.values()) {
+      if (!pixels) continue;
+      for (const { x, y } of pixels) {
+        lines.push(`${x}, ${y}`);
+      }
+    }
+    if (lines.length === 0) return;
+    navigator.clipboard?.writeText(lines.join("\n")).then(() => {
+      const original = button.textContent;
+      button.textContent = "Copied!";
+      setTimeout(() => {
+        button.textContent = original;
+      }, 1500);
+    });
+  };
+  /** Clears all stored wrong pixels and refreshes the panel.
+   * @since 0.93.0
+   */
+  clearAll_fn = function() {
+    if (this.templateManager?.wrongPixelsByTile) {
+      this.templateManager.wrongPixelsByTile.clear();
+    }
+    this.refresh();
+  };
+
   // src/WindowMain.js
   var _WindowMain_instances, buildWindowFilter_fn, coordinateInputPaste_fn;
   var WindowMain = class extends Overlay {
@@ -2833,6 +2948,7 @@ Getting Y ${pixelY}-${pixelY + drawSizeY}`);
       this.window = null;
       this.windowID = "bm-window-main";
       this.windowParent = document.body;
+      this.windowWrongPixels = null;
     }
     /** Creates the main Blue Marble window.
      * Parent/child relationships in the DOM structure below are indicated by indentation.
@@ -2942,6 +3058,16 @@ Version: ${this.version}`, "readOnly": true }).buildElement().buildElement().add
         button.onclick = () => {
           instance.settingsManager.buildWindow();
         };
+      }).buildElement().addButton({ "class": "bm-button-circle", "innerHTML": "\u{1F3AF}", "title": "Wrong Pixels" }, (instance, button) => {
+        button.onclick = () => {
+          if (document.querySelector("#bm-window-wrong-pixels")) {
+            document.querySelector("#bm-window-wrong-pixels").remove();
+            instance.windowWrongPixels = null;
+          } else {
+            instance.windowWrongPixels = new WindowWrongPixels(instance);
+            instance.windowWrongPixels.buildWindow();
+          }
+        };
       }).buildElement().addButton({ "class": "bm-button-circle", "innerHTML": "\u{1F9D9}", "title": "Template Wizard" }, (instance, button) => {
         button.onclick = () => {
           const templateManager2 = instance.apiManager?.templateManager;
@@ -2967,6 +3093,13 @@ Version: ${this.version}`, "readOnly": true }).buildElement().buildElement().add
         };
       }).buildElement().buildElement().addSmall({ "textContent": "Made by SwingTheVine", "style": "margin-top: auto;" }).buildElement().buildElement().buildElement().buildElement().buildElement().buildOverlay(this.windowParent);
       this.handleDrag(`#${this.windowID}.bm-window`, `#${this.windowID} .bm-dragbar`);
+    }
+    /** Notifies the wrong pixels panel (if open) that the data has changed.
+     * Called by TemplateManager after each tile is processed.
+     * @since 0.93.0
+     */
+    notifyWrongPixelsUpdated() {
+      this.windowWrongPixels?.refresh();
     }
   };
   _WindowMain_instances = new WeakSet();
@@ -3027,6 +3160,7 @@ Version: ${this.version}`, "readOnly": true }).buildElement().buildElement().add
       this.templatesShouldBeDrawn = true;
       this.templatePixelsCorrect = null;
       this.shouldFilterColor = /* @__PURE__ */ new Map();
+      this.wrongPixelsByTile = /* @__PURE__ */ new Map();
     }
     /** Updates the stored instance of the main window.
      * @param {WindowMain} windowMain - The main window instance
@@ -3256,6 +3390,8 @@ Canvas Height: ${canvasHeight}`);
         return tileBlob;
       }
       const drawSize = this.tileSize * this.drawMult;
+      const origTileX = Number(tileCoords[0]);
+      const origTileY = Number(tileCoords[1]);
       tileCoords = tileCoords[0].toString().padStart(4, "0") + "," + tileCoords[1].toString().padStart(4, "0");
       console.log(`Searching for templates in tile: "${tileCoords}"`);
       const templateArray = this.templatesArray;
@@ -3301,6 +3437,8 @@ Total pixels: ${pixelCountFormatted}`
       } else {
         this.windowMain.handleDisplayStatus(`Sleeping
 Version: ${this.version}`);
+        this.wrongPixelsByTile.delete(tileCoords);
+        this.windowMain.notifyWrongPixelsUpdated?.();
         return tileBlob;
       }
       const tileBitmap = await createImageBitmap(tileBlob);
@@ -3317,6 +3455,7 @@ Version: ${this.version}`);
       const highlightPattern = this.settingsManager?.userSettings?.highlight || [[2, 0, 0]];
       const highlightPatternIndexZero = highlightPattern?.[0];
       const highlightDisabled = highlightPattern?.length == 1 && highlightPatternIndexZero?.[0] == 2 && highlightPatternIndexZero?.[1] == 0 && highlightPatternIndexZero?.[2] == 0;
+      const tileWrongPixels = /* @__PURE__ */ new Set();
       for (const template of templatesToDraw) {
         console.log(`Template:`);
         console.log(template);
@@ -3334,14 +3473,20 @@ Version: ${this.version}`);
         const timer = Date.now();
         const {
           correctPixels: pixelsCorrect,
-          filteredTemplate: templateAfterFilter
+          filteredTemplate: templateAfterFilter,
+          wrongPixels: newWrongPixels
         } = __privateMethod(this, _TemplateManager_instances, calculateCorrectPixelsOnTile_And_FilterTile_fn).call(this, {
           tile: tileBeforeTemplates32,
           template: templateBeforeFilter32,
           templateInfo: [coordXtoDrawAt, coordYtoDrawAt, template.bitmap.width, template.bitmap.height],
           highlightPattern,
-          highlightDisabled
+          highlightDisabled,
+          tileX: origTileX,
+          tileY: origTileY
         });
+        for (const coord of newWrongPixels) {
+          tileWrongPixels.add(coord);
+        }
         let pixelsCorrectTotal = 0;
         const transparentColorID = 0;
         for (const [color, total] of pixelsCorrect) {
@@ -3361,6 +3506,11 @@ There are ${pixelsCorrectTotal} correct pixels.`);
         }
         template.instance.pixelCount["correct"][tileCoords] = pixelsCorrect;
       }
+      this.wrongPixelsByTile.set(tileCoords, [...tileWrongPixels].map((s) => {
+        const [x, y] = s.split(",").map(Number);
+        return { x, y };
+      }));
+      this.windowMain.notifyWrongPixelsUpdated?.();
       return await canvas.convertToBlob({ type: "image/png" });
     }
     /** Imports the JSON object, and appends it to any JSON object already loaded
@@ -3510,7 +3660,9 @@ Use Blue Marble version ${scriptVersion} or load a new template.`);
     template: template32,
     templateInfo: templateInformation,
     highlightPattern,
-    highlightDisabled
+    highlightDisabled,
+    tileX,
+    tileY
   }) {
     const pixelSize = this.drawMult;
     const tileWidth = this.tileSize * pixelSize;
@@ -3525,6 +3677,7 @@ Use Blue Marble version ${scriptVersion} or load a new template.`);
     const shouldTransparentTilePixelsBeHighlighted = !this.settingsManager?.userSettings?.flags?.includes("hl-noTrans");
     const { palette: _, LUT: lookupTable } = this.paletteBM;
     const _colorpalette = /* @__PURE__ */ new Map();
+    const wrongPixels = /* @__PURE__ */ new Set();
     for (let templateRow = 1; templateRow < templateHeight; templateRow += pixelSize) {
       for (let templateColumn = 1; templateColumn < templateWidth; templateColumn += pixelSize) {
         const tileRow = templateCoordY + templateRow + tilePixelOffsetY;
@@ -3560,6 +3713,7 @@ Use Blue Marble version ${scriptVersion} or load a new template.`);
         }
         if (!highlightDisabled && templatePixelAlpha > tolerance && bestTileColorID != bestTemplateColorID) {
           if (shouldTransparentTilePixelsBeHighlighted || tilePixelAlpha > tolerance) {
+            wrongPixels.add(`${tileX * this.tileSize + Math.floor(tileColumn / pixelSize)},${tileY * this.tileSize + tileRow / pixelSize}`);
             const templatePixelColor = template32[templateRow * templateWidth + templateColumn];
             for (const subpixelPattern of highlightPattern) {
               const [subpixelState, subpixelColumnDelta, subpixelRowDelta] = subpixelPattern;
@@ -3585,7 +3739,7 @@ Use Blue Marble version ${scriptVersion} or load a new template.`);
     }
     console.log(`List of template pixels that match the tile:`);
     console.log(_colorpalette);
-    return { correctPixels: _colorpalette, filteredTemplate: template32 };
+    return { correctPixels: _colorpalette, filteredTemplate: template32, wrongPixels };
   };
 
   // src/apiManager.js

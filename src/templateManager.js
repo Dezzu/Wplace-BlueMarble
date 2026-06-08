@@ -114,6 +114,8 @@ export default class TemplateManager {
     this.templatePixelsCorrect = null; // An object where the keys are the tile coords, and the values are Maps (BM palette color IDs) containing the amount of correctly placed pixels for that tile in this template
     /** Will contain all color ID's to filter @type {Map<number, boolean>} */
     this.shouldFilterColor = new Map();
+    /** Stores wrong pixel world coordinates per tile. Keys are formatted tile coord strings, values are {x, y}[] @type {Map<string, Array<{x: number, y: number}>>} */
+    this.wrongPixelsByTile = new Map();
   }
 
   /** Updates the stored instance of the main window.
@@ -462,6 +464,9 @@ export default class TemplateManager {
 
     const drawSize = this.tileSize * this.drawMult; // Calculate draw multiplier for scaling
 
+    const origTileX = Number(tileCoords[0]);
+    const origTileY = Number(tileCoords[1]);
+
     // Format tile coordinates with proper padding for consistent lookup
     tileCoords = tileCoords[0].toString().padStart(4, '0') + ',' + tileCoords[1].toString().padStart(4, '0');
 
@@ -532,6 +537,8 @@ export default class TemplateManager {
     } else {
       //this.overlay.handleDisplayStatus(`Displaying ${templateCount} templates.`);
       this.windowMain.handleDisplayStatus(`Sleeping\nVersion: ${this.version}`);
+      this.wrongPixelsByTile.delete(tileCoords);
+      this.windowMain.notifyWrongPixelsUpdated?.();
       return tileBlob; // No templates are on this tile. Return the original tile early
     }
     
@@ -573,6 +580,8 @@ export default class TemplateManager {
       && (highlightPatternIndexZero?.[2] == 0)
     )
     
+    const tileWrongPixels = new Set();
+
     // For each template in this tile, draw them.
     for (const template of templatesToDraw) {
       console.log(`Template:`);
@@ -602,14 +611,18 @@ export default class TemplateManager {
       const timer = Date.now();
       const {
         correctPixels: pixelsCorrect,
-        filteredTemplate: templateAfterFilter
+        filteredTemplate: templateAfterFilter,
+        wrongPixels: newWrongPixels
       } = this.#calculateCorrectPixelsOnTile_And_FilterTile({
         tile: tileBeforeTemplates32,
         template: templateBeforeFilter32,
         templateInfo: [coordXtoDrawAt, coordYtoDrawAt, template.bitmap.width, template.bitmap.height],
         highlightPattern: highlightPattern,
-        highlightDisabled: highlightDisabled
+        highlightDisabled: highlightDisabled,
+        tileX: origTileX,
+        tileY: origTileY
       });
+      for (const coord of newWrongPixels) { tileWrongPixels.add(coord); }
 
       let pixelsCorrectTotal = 0;
       const transparentColorID = 0;
@@ -641,6 +654,12 @@ export default class TemplateManager {
       // Adds the correct pixel Map to the template instance
       template.instance.pixelCount['correct'][tileCoords] = pixelsCorrect;
     }
+
+    this.wrongPixelsByTile.set(tileCoords, [...tileWrongPixels].map(s => {
+      const [x, y] = s.split(',').map(Number);
+      return { x, y };
+    }));
+    this.windowMain.notifyWrongPixelsUpdated?.();
 
     return await canvas.convertToBlob({ type: 'image/png' });
   }
@@ -820,11 +839,13 @@ export default class TemplateManager {
    * @returns {{correctPixels: Map<number, number>, filteredTemplate: Uint32Array}} A Map containing the color IDs (keys) and how many correct pixels there are for that color (values)
    */
   #calculateCorrectPixelsOnTile_And_FilterTile({
-    tile: tile32, 
-    template: template32, 
+    tile: tile32,
+    template: template32,
     templateInfo: templateInformation,
     highlightPattern: highlightPattern,
-    highlightDisabled: highlightDisabled
+    highlightDisabled: highlightDisabled,
+    tileX: tileX,
+    tileY: tileY
   }) {
 
     // Size of a pixel in actuality
@@ -853,6 +874,7 @@ export default class TemplateManager {
 
     // Makes a copy of the color palette Blue Marble uses, turns it into a Map, and adds data to count the amount of each color
     const _colorpalette = new Map(); // Temp color palette
+    const wrongPixels = new Set(); // Collects world coordinates of wrong pixels as "x,y" strings
 
     // For each center pixel...
     for (let templateRow = 1; templateRow < templateHeight; templateRow += pixelSize) {
@@ -933,6 +955,8 @@ export default class TemplateManager {
           // If the tile pixel is NOT transparent, OR the user wants to highlight transparent pixels
           if (shouldTransparentTilePixelsBeHighlighted || (tilePixelAlpha > tolerance)) {
 
+            wrongPixels.add(`${tileX * this.tileSize + Math.floor(tileColumn / pixelSize)},${tileY * this.tileSize + tileRow / pixelSize}`);
+
             // Obtains the template color of this pixel
             const templatePixelColor = template32[(templateRow * templateWidth) + templateColumn];
             // This will retrieve the tile background instead if the color is filtered!
@@ -990,6 +1014,6 @@ export default class TemplateManager {
 
     console.log(`List of template pixels that match the tile:`);
     console.log(_colorpalette);
-    return { correctPixels: _colorpalette, filteredTemplate: template32 };
+    return { correctPixels: _colorpalette, filteredTemplate: template32, wrongPixels };
   }
 }

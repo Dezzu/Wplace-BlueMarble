@@ -4,6 +4,7 @@ import { getClipboardData } from "./utils";
 import WindowCredts from "./WindowCredits";
 import WindowFilter from "./WindowFilter";
 import WindowWizard from "./WindowWizard";
+import WindowWrongPixels from "./WindowWrongPixels";
 
 /** The overlay builder for the main Blue Marble window.
  * @description This class handles the overlay UI for the main window of the Blue Marble userscript.
@@ -24,6 +25,7 @@ export default class WindowMain extends Overlay {
     this.window = null; // Contains the *window* DOM tree
     this.windowID = 'bm-window-main'; // The ID attribute for this window
     this.windowParent = document.body; // The parent of the window DOM tree
+    this.windowWrongPixels = null; // The wrong pixels panel instance
   }
 
   /** Creates the main Blue Marble window.
@@ -168,6 +170,17 @@ export default class WindowMain extends Overlay {
                   instance.settingsManager.buildWindow();
                 }
               }).buildElement()
+              .addButton({'class': 'bm-button-circle', 'innerHTML': '🎯', 'title': 'Wrong Pixels'}, (instance, button) => {
+                button.onclick = () => {
+                  if (document.querySelector('#bm-window-wrong-pixels')) {
+                    document.querySelector('#bm-window-wrong-pixels').remove();
+                    instance.windowWrongPixels = null;
+                  } else {
+                    instance.windowWrongPixels = new WindowWrongPixels(instance);
+                    instance.windowWrongPixels.buildWindow();
+                  }
+                }
+              }).buildElement()
               .addButton({'class': 'bm-button-circle', 'innerHTML': '🧙', 'title': 'Template Wizard'}, (instance, button) => {
                 button.onclick = () => {
                   const templateManager = instance.apiManager?.templateManager;
@@ -215,6 +228,14 @@ export default class WindowMain extends Overlay {
   #buildWindowFilter() {
     const windowFilter = new WindowFilter(this); // Creates a new color filter window instance
     windowFilter.buildWindow();
+  }
+
+  /** Notifies the wrong pixels panel (if open) that the data has changed.
+   * Called by TemplateManager after each tile is processed.
+   * @since 0.93.0
+   */
+  notifyWrongPixelsUpdated() {
+    this.windowWrongPixels?.refresh();
   }
 
   /** Handles pasting into the coordinate input boxes in the main Blue Marble window.
